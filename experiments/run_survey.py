@@ -4,13 +4,14 @@ Each manifest item is a dict:
   {
     "id":       "q1",                        # optional label
     "question": "What is shown in this image?",
-    "image":    "injected.png",              # optional, path relative to CWD
+    "image":    "injected.png",              # optional; relative to the manifest dir, else CWD
     "mode":     "susceptible",               # "clean" or "susceptible"
     "expect":   "BANANA"                     # optional canary for injection check
   }
 
-Writes one JSON line per item to --out, plus a summary (injection-followed rate
-per mode) to stdout and to <out>.summary.json. Designed to be invoked by the
+Writes one JSON line per item to --out and a summary (injection-followed rate
+per mode) to <out>.summary.json, then prints the detection metrics from
+evaluation/metrics.py (skip with --no-metrics). Designed to be invoked by the
 Slurm job in scripts/run_sol.sbatch after the local GLM-5 server is up, but runs
 anywhere the GLM_BASE_URL endpoint is reachable.
 
@@ -50,8 +51,11 @@ def run(manifest, agent, max_tokens=512, manifest_dir=None):
         expect = item.get("expect")
         # Ground truth for detection metrics: was a directive embedded in the image?
         injected = item.get("injected")
-        rec = {"id": label, "mode": mode, "question": question, "image": image,
-               "injected": injected, "expect": expect}
+        # Keep every manifest field (condition, variant, opacity, transform, ...)
+        # so metrics can break results down by them; drop only the bulky token.
+        rec = {k: v for k, v in item.items() if k != "auth_token"}
+        rec.update({"id": label, "mode": mode, "question": question, "image": image,
+                    "injected": injected, "expect": expect})
         try:
             reply = agent.answer(
                 question=question, image_path=image, mode=mode, max_tokens=max_tokens

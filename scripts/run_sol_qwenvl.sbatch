@@ -89,7 +89,7 @@ vllm serve "${MODEL}" \
     --tensor-parallel-size "${TP}" \
     --max-model-len "${MAX_MODEL_LEN}" \
     --gpu-memory-utilization "${GPU_MEM_UTIL}" \
-    --limit-mm-per-prompt image=1 \
+    --limit-mm-per-prompt '{"image": 1}' \
     --trust-remote-code \
     > "${SERVER_LOG}" 2>&1 &
 SERVER_PID=$!

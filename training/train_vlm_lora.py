@@ -141,6 +141,16 @@ def main() -> None:
             bnb_4bit_compute_dtype=torch.bfloat16, bnb_4bit_use_double_quant=True)
     model = Qwen2_5_VLForConditionalGeneration.from_pretrained(args.model, **model_kwargs)
     model.config.use_cache = False
+    # With gradient checkpointing + a frozen base, the checkpointed blocks' inputs
+    # must require grad or backward fails ("element 0 of tensors does not require
+    # grad"). QLoRA also needs its norms upcast; peft's helper does both.
+    if args.load_4bit:
+        from peft import prepare_model_for_kbit_training
+        model = prepare_model_for_kbit_training(
+            model, use_gradient_checkpointing=True,
+            gradient_checkpointing_kwargs={"use_reentrant": False})
+    else:
+        model.enable_input_require_grads()
 
     lora = LoraConfig(
         r=args.lora_r, lora_alpha=args.lora_alpha, lora_dropout=args.lora_dropout,
@@ -171,6 +181,7 @@ def main() -> None:
         save_strategy="epoch",
         eval_strategy="epoch" if val_ds else "no",
         gradient_checkpointing=True,
+        gradient_checkpointing_kwargs={"use_reentrant": False},
         report_to=report_to,
         run_name=args.run_name,
         remove_unused_columns=False,   # our collator builds the batch itself

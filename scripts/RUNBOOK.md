@@ -4,7 +4,17 @@
 to each `sbatch`. If your partition/QoS differ from the defaults (`-p general
 -q class`), edit the two `#SBATCH` lines at the top of each script.
 
-## Easiest: one command
+## Full study: `all.sh` (repo root)
+Dataset (with opacity sweep + JPEG/resize variants, 3 prompt modes) → fine-tune
++ merge → evaluate Qwen2.5-VL-7B, 3B and the fine-tuned model → metrics with
+breakdowns. Output: `results/all-<jobid>/` (metrics.txt, metrics.json, per-model JSONL).
+```bash
+sbatch -A <acct> all.sh                                  # everything (~12h limit)
+sbatch -A <acct> --export=ALL,N=40,MAX_STEPS=2 all.sh    # smoke test first
+```
+See the header of `all.sh` for overrides (`MODELS`, `RUN_TRAIN`, `N`, `FRESH_DATA`).
+
+## Easiest single-model run
 After the one-time setup, the whole pipeline (data → experiment → metrics) runs
 in a single job:
 ```bash
