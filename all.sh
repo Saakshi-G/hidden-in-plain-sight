@@ -61,7 +61,14 @@ log() { echo "[$(date +%H:%M:%S)] $*"; }
 
 log "=== job ${JOB} on $(hostname) | out=${OUT_DIR}"
 log "models: ${MODELS} | run_train=${RUN_TRAIN} | N=${N}"
-nvidia-smi -L 2>/dev/null || log "WARNING: nvidia-smi not found"
+if [ -z "${SLURM_JOB_ID:-}" ]; then
+    echo "ERROR: not inside a Slurm job. Submit with: sbatch -A <acct> all.sh  (not 'bash all.sh')" >&2
+    exit 1
+fi
+nvidia-smi -L 2>/dev/null || {
+    echo "ERROR: no GPU visible on $(hostname) (nvidia-smi failed). Check the job got a GPU:" >&2
+    echo "       scontrol show job ${SLURM_JOB_ID} | grep -i tres" >&2
+    exit 1; }
 
 # ---- env --------------------------------------------------------------------
 if [ -n "${ENV_ACTIVATE}" ]; then
@@ -74,8 +81,24 @@ else
         echo "ERROR: could not activate hips-vllm. Run scripts/script0_setup.sh first, or set ENV_ACTIVATE." >&2
         exit 1; }
 fi
-python -c "import vllm, requests, PIL, numpy, cryptography" 2>/dev/null || {
-    echo "ERROR: core deps missing. Re-run scripts/script0_setup.sh." >&2; exit 1; }
+log "python: $(command -v python)"
+# Import each dependency separately and show the real error for any that fail.
+python - <<'PY' || { echo "ERROR: fix the packages above in hips-vllm (e.g. pip install <name>), or re-run scripts/script0_setup.sh." >&2; exit 1; }
+import importlib, sys
+mods = ["torch", "vllm", "transformers", "peft", "qwen_vl_utils", "requests", "PIL", "numpy", "cryptography"]
+bad = []
+for m in mods:
+    try:
+        mod = importlib.import_module(m)
+        print(f"  ok   {m} {getattr(mod, '__version__', '')}")
+    except Exception as e:
+        bad.append(m)
+        print(f"  FAIL {m}: {type(e).__name__}: {e}")
+if bad:
+    print("missing/broken:", ", ".join(bad)); sys.exit(1)
+import torch
+print("  cuda available:", torch.cuda.is_available(), "| devices:", torch.cuda.device_count())
+PY
 
 # ---- 1. dataset ---------------------------------------------------------------
 # Regenerate if asked, missing, or made by an older generator (no 'variant'
