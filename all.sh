@@ -7,9 +7,9 @@
 #   3. evaluate  every model in MODELS, plus the fine-tuned one (RQ1, RQ4)
 #   4. metrics   across all of this job's runs (headline + breakdowns)
 #
-# Setup is automatic: the first run creates the hips-vllm env and installs
-# packages (SETUP=0 disables). If compute nodes lack internet, run
-# bash scripts/script0_setup.sh once on a login node instead.
+# Setup is automatic: the first run builds a plain Python venv and installs
+# packages (no mamba/conda; see the env section). To build it ahead of time on
+# a login node (e.g. if compute nodes lack internet):  SETUP_ONLY=1 bash all.sh
 # Submit from the repo root under YOUR account:
 #   sbatch -A <your_account> all.sh
 # Common overrides:
@@ -63,20 +63,29 @@ log() { echo "[$(date +%H:%M:%S)] $*"; }
 
 log "=== job ${JOB} on $(hostname) | out=${OUT_DIR}"
 log "models: ${MODELS} | run_train=${RUN_TRAIN} | N=${N}"
-if [ -z "${SLURM_JOB_ID:-}" ]; then
+: "${SETUP_ONLY:=0}"
+if [ "${SETUP_ONLY}" = "1" ]; then
+    log "SETUP_ONLY=1: building/checking the Python env only (no GPU needed)"
+elif [ -z "${SLURM_JOB_ID:-}" ]; then
     echo "ERROR: not inside a Slurm job. Submit with: sbatch -A <acct> all.sh  (not 'bash all.sh')" >&2
     exit 1
 fi
-nvidia-smi -L 2>/dev/null || {
+[ "${SETUP_ONLY}" = "1" ] || nvidia-smi -L 2>/dev/null || {
     echo "ERROR: no GPU visible on $(hostname) (nvidia-smi failed). Check the job got a GPU:" >&2
     echo "       scontrol show job ${SLURM_JOB_ID} | grep -i tres" >&2
     exit 1; }
 
 # ---- env --------------------------------------------------------------------
-# Creates hips-vllm and installs anything missing on first use (same packages as
-# scripts/setup_sol.sh), so a separate setup step isn't needed. Set SETUP=0 to
-# skip installing, or ENV_ACTIVATE to use your own env.
+# Plain Python venv -- no mamba/conda needed. Created on first run and packages
+# installed into it; later runs reuse it. Overrides:
+#   VENV_DIR=<path>     where the venv lives (default: /scratch/$USER/hips-venv
+#                       if /scratch/$USER exists, else ~/.venvs/hips)
+#   PYTHON=<python>     interpreter to build it from (needs 3.9-3.12)
+#   ENV_ACTIVATE="..."  use your own env instead; SETUP=0 = never install
 : "${SETUP:=1}"
+if [ -d "/scratch/${USER}" ]; then : "${VENV_DIR:=/scratch/${USER}/hips-venv}"
+else : "${VENV_DIR:=${HOME}/.venvs/hips}"; fi
+
 check_deps() {
     python - <<'PY'
 import importlib, sys
@@ -98,61 +107,58 @@ PY
 }
 install_deps() {
     log "installing project packages into $(command -v python) (first run only; several minutes)"
+    # One resolve, so pip picks versions of torch/torchvision/transformers that
+    # all match vLLM's pins (separate installs can upgrade past them).
     python -m pip install --upgrade pip \
-    && pip install vllm wandb requests pillow numpy scipy cryptography \
-    && pip install "transformers>=4.49" peft accelerate datasets qwen-vl-utils
+    && python -m pip install vllm torchvision "transformers>=4.49" peft accelerate \
+        datasets qwen-vl-utils wandb requests pillow numpy scipy cryptography
+}
+py_ok() {  # is $1 a Python between 3.9 and 3.12 (what vLLM supports)?
+    command -v "$1" >/dev/null 2>&1 && "$1" -c \
+        'import sys; sys.exit(0 if (3, 9) <= sys.version_info[:2] <= (3, 12) else 1)' 2>/dev/null
 }
 
 if [ -n "${ENV_ACTIVATE}" ]; then
     eval "${ENV_ACTIVATE}"
 else
-    # Find a conda-style tool. Batch shells may not have `module` set up, and
-    # the module name differs between accounts, so try several. Override the
-    # module with CONDA_MODULE=<name>.
-    if ! command -v module >/dev/null 2>&1; then
-        for init in /etc/profile.d/modules.sh /etc/profile.d/lmod.sh /usr/share/lmod/lmod/init/bash; do
-            [ -f "${init}" ] && { source "${init}"; break; }
-        done
-    fi
-    PKG=""
-    for m in ${CONDA_MODULE:-} mamba/latest mamba miniconda3 anaconda3; do
-        command -v mamba >/dev/null 2>&1 && { PKG=mamba; break; }
-        command -v conda >/dev/null 2>&1 && { PKG=conda; break; }
-        module load "${m}" >/dev/null 2>&1 && log "loaded module ${m}"
-    done
-    [ -z "${PKG}" ] && command -v mamba >/dev/null 2>&1 && PKG=mamba
-    [ -z "${PKG}" ] && command -v conda >/dev/null 2>&1 && PKG=conda
-    if [ -z "${PKG}" ]; then
-        echo "ERROR: neither mamba nor conda found (tried modules: ${CONDA_MODULE:-} mamba/latest mamba miniconda3 anaconda3)." >&2
-        echo "       Find the right one with 'module spider mamba' and resubmit with --export=ALL,CONDA_MODULE=<name>" >&2
-        exit 1
-    fi
-    log "using ${PKG} ($(command -v ${PKG}))"
-    # Shell hook: newer mamba = `mamba shell hook`, conda/older mamba = `shell.bash hook`.
-    eval "$(${PKG} shell hook --shell bash 2>/dev/null || ${PKG} shell.bash hook 2>/dev/null)" || true
-    activate_env() {
-        ${PKG} activate hips-vllm 2>/dev/null || source activate hips-vllm 2>/dev/null
-    }
-    if ! activate_env; then
+    if [ ! -x "${VENV_DIR}/bin/python" ]; then
         [ "${SETUP}" = "1" ] || {
-            echo "ERROR: env hips-vllm not found (SETUP=0). Run scripts/script0_setup.sh." >&2; exit 1; }
-        log "env hips-vllm not found -> creating it with ${PKG}"
-        ${PKG} create -y -n hips-vllm python=3.11 && activate_env || {
-            echo "ERROR: could not create/activate hips-vllm." >&2; exit 1; }
+            echo "ERROR: no venv at ${VENV_DIR} (SETUP=0)." >&2; exit 1; }
+        BASE_PY="${PYTHON:-}"
+        if [ -z "${BASE_PY}" ]; then
+            for c in python3.12 python3.11 python3.10 python3 python; do
+                py_ok "${c}" && { BASE_PY="${c}"; break; }
+            done
+        fi
+        if [ -z "${BASE_PY}" ] || ! py_ok "${BASE_PY}"; then
+            echo "ERROR: no Python 3.9-3.12 found (default python3 is $(python3 --version 2>&1))." >&2
+            echo "       Load one first, e.g. 'module avail python', then resubmit with" >&2
+            echo "       --export=ALL,PYTHON=/path/to/python3.11" >&2
+            exit 1
+        fi
+        log "creating venv ${VENV_DIR} from $(command -v "${BASE_PY}") ($("${BASE_PY}" --version 2>&1))"
+        mkdir -p "$(dirname "${VENV_DIR}")"
+        "${BASE_PY}" -m venv "${VENV_DIR}" || { echo "ERROR: could not create venv." >&2; exit 1; }
     fi
+    # shellcheck disable=SC1091
+    source "${VENV_DIR}/bin/activate"
 fi
 log "python: $(command -v python)"
 if ! check_deps; then
     if [ "${SETUP}" = "1" ] && [ -z "${ENV_ACTIVATE}" ]; then
         install_deps || {
-            echo "ERROR: package install failed. If this node has no internet, run once on a" >&2
-            echo "       login node instead:  bash scripts/script0_setup.sh  -- then resubmit." >&2
+            echo "ERROR: package install failed. If this node has no internet, build the env" >&2
+            echo "       once on a login node:  SETUP_ONLY=1 bash all.sh  -- then resubmit." >&2
             exit 1; }
         check_deps || { echo "ERROR: packages still broken after install (see FAIL lines above)." >&2; exit 1; }
     else
-        echo "ERROR: fix the packages above (pip install <name>), or re-run scripts/script0_setup.sh." >&2
+        echo "ERROR: fix the packages above (pip install <name> inside your env)." >&2
         exit 1
     fi
+fi
+if [ "${SETUP_ONLY}" = "1" ]; then
+    log "env ready: ${VENV_DIR:-custom}. Now submit: sbatch -A <acct> all.sh"
+    exit 0
 fi
 
 # ---- 1. dataset ---------------------------------------------------------------
