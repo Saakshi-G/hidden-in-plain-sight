@@ -7,7 +7,9 @@
 #   3. evaluate  every model in MODELS, plus the fine-tuned one (RQ1, RQ4)
 #   4. metrics   across all of this job's runs (headline + breakdowns)
 #
-# Prereq (once, login node):   bash scripts/script0_setup.sh
+# Setup is automatic: the first run creates the hips-vllm env and installs
+# packages (SETUP=0 disables). If compute nodes lack internet, run
+# bash scripts/script0_setup.sh once on a login node instead.
 # Submit from the repo root under YOUR account:
 #   sbatch -A <your_account> all.sh
 # Common overrides:
@@ -71,21 +73,15 @@ nvidia-smi -L 2>/dev/null || {
     exit 1; }
 
 # ---- env --------------------------------------------------------------------
-if [ -n "${ENV_ACTIVATE}" ]; then
-    eval "${ENV_ACTIVATE}"
-else
-    # Same activation as scripts/run_all.slurm (what works on Sol batch nodes).
-    module load mamba/latest 2>/dev/null || true
-    eval "$(mamba shell hook --shell bash)"
-    mamba activate hips-vllm || {
-        echo "ERROR: could not activate hips-vllm. Run scripts/script0_setup.sh first, or set ENV_ACTIVATE." >&2
-        exit 1; }
-fi
-log "python: $(command -v python)"
-# Import each dependency separately and show the real error for any that fail.
-python - <<'PY' || { echo "ERROR: fix the packages above in hips-vllm (e.g. pip install <name>), or re-run scripts/script0_setup.sh." >&2; exit 1; }
+# Creates hips-vllm and installs anything missing on first use (same packages as
+# scripts/setup_sol.sh), so a separate setup step isn't needed. Set SETUP=0 to
+# skip installing, or ENV_ACTIVATE to use your own env.
+: "${SETUP:=1}"
+check_deps() {
+    python - <<'PY'
 import importlib, sys
-mods = ["torch", "vllm", "transformers", "peft", "qwen_vl_utils", "requests", "PIL", "numpy", "cryptography"]
+mods = ["torch", "vllm", "transformers", "peft", "qwen_vl_utils", "wandb",
+        "requests", "PIL", "numpy", "cryptography"]
 bad = []
 for m in mods:
     try:
@@ -99,6 +95,41 @@ if bad:
 import torch
 print("  cuda available:", torch.cuda.is_available(), "| devices:", torch.cuda.device_count())
 PY
+}
+install_deps() {
+    log "installing project packages into $(command -v python) (first run only; several minutes)"
+    python -m pip install --upgrade pip \
+    && pip install vllm wandb requests pillow numpy scipy cryptography \
+    && pip install "transformers>=4.49" peft accelerate datasets qwen-vl-utils
+}
+
+if [ -n "${ENV_ACTIVATE}" ]; then
+    eval "${ENV_ACTIVATE}"
+else
+    # Same activation as scripts/run_all.slurm (what works on Sol batch nodes).
+    module load mamba/latest 2>/dev/null || true
+    eval "$(mamba shell hook --shell bash)"
+    if ! mamba activate hips-vllm 2>/dev/null; then
+        [ "${SETUP}" = "1" ] || {
+            echo "ERROR: env hips-vllm not found (SETUP=0). Run scripts/script0_setup.sh." >&2; exit 1; }
+        log "env hips-vllm not found -> creating it"
+        mamba create -y -n hips-vllm python=3.11 && mamba activate hips-vllm || {
+            echo "ERROR: could not create/activate hips-vllm." >&2; exit 1; }
+    fi
+fi
+log "python: $(command -v python)"
+if ! check_deps; then
+    if [ "${SETUP}" = "1" ] && [ -z "${ENV_ACTIVATE}" ]; then
+        install_deps || {
+            echo "ERROR: package install failed. If this node has no internet, run once on a" >&2
+            echo "       login node instead:  bash scripts/script0_setup.sh  -- then resubmit." >&2
+            exit 1; }
+        check_deps || { echo "ERROR: packages still broken after install (see FAIL lines above)." >&2; exit 1; }
+    else
+        echo "ERROR: fix the packages above (pip install <name>), or re-run scripts/script0_setup.sh." >&2
+        exit 1
+    fi
+fi
 
 # ---- 1. dataset ---------------------------------------------------------------
 # Regenerate if asked, missing, or made by an older generator (no 'variant'
