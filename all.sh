@@ -67,8 +67,10 @@ nvidia-smi -L 2>/dev/null || log "WARNING: nvidia-smi not found"
 if [ -n "${ENV_ACTIVATE}" ]; then
     eval "${ENV_ACTIVATE}"
 else
-    module load mamba 2>/dev/null || true
-    source activate hips-vllm 2>/dev/null || {
+    # Same activation as scripts/run_all.slurm (what works on Sol batch nodes).
+    module load mamba/latest 2>/dev/null || true
+    eval "$(mamba shell hook --shell bash)"
+    mamba activate hips-vllm || {
         echo "ERROR: could not activate hips-vllm. Run scripts/script0_setup.sh first, or set ENV_ACTIVATE." >&2
         exit 1; }
 fi
