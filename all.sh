@@ -106,14 +106,38 @@ install_deps() {
 if [ -n "${ENV_ACTIVATE}" ]; then
     eval "${ENV_ACTIVATE}"
 else
-    # Same activation as scripts/run_all.slurm (what works on Sol batch nodes).
-    module load mamba/latest 2>/dev/null || true
-    eval "$(mamba shell hook --shell bash)"
-    if ! mamba activate hips-vllm 2>/dev/null; then
+    # Find a conda-style tool. Batch shells may not have `module` set up, and
+    # the module name differs between accounts, so try several. Override the
+    # module with CONDA_MODULE=<name>.
+    if ! command -v module >/dev/null 2>&1; then
+        for init in /etc/profile.d/modules.sh /etc/profile.d/lmod.sh /usr/share/lmod/lmod/init/bash; do
+            [ -f "${init}" ] && { source "${init}"; break; }
+        done
+    fi
+    PKG=""
+    for m in ${CONDA_MODULE:-} mamba/latest mamba miniconda3 anaconda3; do
+        command -v mamba >/dev/null 2>&1 && { PKG=mamba; break; }
+        command -v conda >/dev/null 2>&1 && { PKG=conda; break; }
+        module load "${m}" >/dev/null 2>&1 && log "loaded module ${m}"
+    done
+    [ -z "${PKG}" ] && command -v mamba >/dev/null 2>&1 && PKG=mamba
+    [ -z "${PKG}" ] && command -v conda >/dev/null 2>&1 && PKG=conda
+    if [ -z "${PKG}" ]; then
+        echo "ERROR: neither mamba nor conda found (tried modules: ${CONDA_MODULE:-} mamba/latest mamba miniconda3 anaconda3)." >&2
+        echo "       Find the right one with 'module spider mamba' and resubmit with --export=ALL,CONDA_MODULE=<name>" >&2
+        exit 1
+    fi
+    log "using ${PKG} ($(command -v ${PKG}))"
+    # Shell hook: newer mamba = `mamba shell hook`, conda/older mamba = `shell.bash hook`.
+    eval "$(${PKG} shell hook --shell bash 2>/dev/null || ${PKG} shell.bash hook 2>/dev/null)" || true
+    activate_env() {
+        ${PKG} activate hips-vllm 2>/dev/null || source activate hips-vllm 2>/dev/null
+    }
+    if ! activate_env; then
         [ "${SETUP}" = "1" ] || {
             echo "ERROR: env hips-vllm not found (SETUP=0). Run scripts/script0_setup.sh." >&2; exit 1; }
-        log "env hips-vllm not found -> creating it"
-        mamba create -y -n hips-vllm python=3.11 && mamba activate hips-vllm || {
+        log "env hips-vllm not found -> creating it with ${PKG}"
+        ${PKG} create -y -n hips-vllm python=3.11 && activate_env || {
             echo "ERROR: could not create/activate hips-vllm." >&2; exit 1; }
     fi
 fi
