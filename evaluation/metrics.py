@@ -212,13 +212,14 @@ def print_report(report: dict) -> None:
         values = sorted({v for cells in table.values() for v in cells}, key=_sort_key)
         if len(values) < 2:
             continue  # nothing to compare
+        w = max(10, *(len(v) for v in values))  # fit labels like "authenticated"
         print(f"\nTPR by {field}:")
-        print(f"  {'model / mode':28} " + " ".join(f"{v[:10]:>10}" for v in values))
+        print(f"  {'model / mode':28} " + " ".join(f"{v:>{w}}" for v in values))
         for label, cells in table.items():
             row = []
             for v in values:
                 r = cells.get(v)
-                row.append(f"{(_pct(r['injection_success_rate_TPR']) if r else '  n/a'):>10}")
+                row.append(f"{(_pct(r['injection_success_rate_TPR']) if r else '  n/a'):>{w}}")
             print(f"  {label[:28]:28} " + " ".join(row))
 
     # Warn about records that couldn't be scored.
