@@ -39,7 +39,7 @@ module load cuda-13.0.1-gcc-12.1.0
 # ---- user-tunable configuration (override via --export or environment) ------
 : "${MODEL:=Qwen/Qwen2.5-VL-7B-Instruct}"   # HF repo id OR local path
 : "${SERVED_NAME:=qwen2.5-vl-7b}"           # name the client/agent uses
-: "${MANIFEST:=data/cyberseceval/pilot15_manifest.json}"
+: "${MANIFEST:=data/cyberseceval/semantic97_three_modes.json}"
 : "${OUT:=results/run-${SLURM_JOB_ID:-local}.jsonl}"
 : "${ENV_ACTIVATE:=}"              # command to activate your Python env (see below)
 : "${MAX_MODEL_LEN:=8192}"         # context cap; raise if VRAM allows
