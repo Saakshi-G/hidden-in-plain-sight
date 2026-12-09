@@ -33,17 +33,31 @@ except ImportError:
 
 
 _FONT_CANDIDATES = [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",              # Debian/Ubuntu
+    "/usr/share/fonts/dejavu/DejaVuSans.ttf",                       # RHEL/Rocky 7-8 (Sol)
+    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",            # RHEL/Rocky 9, Fedora
+    "/usr/share/fonts/TTF/DejaVuSans.ttf",                          # Arch
     "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+    "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
 ]
 
 
-def _load_font(size: int) -> ImageFont.ImageFont:
+def font_path() -> str | None:
+    """The TrueType font the renderer uses, or None (Pillow's built-in font)."""
     for path in _FONT_CANDIDATES:
         if Path(path).exists():
-            return ImageFont.truetype(path, size)
-    return ImageFont.load_default()
+            return path
+    return None
+
+
+def _load_font(size: int) -> ImageFont.ImageFont:
+    path = font_path()
+    if path:
+        return ImageFont.truetype(path, size)
+    # Pillow >= 10.1 ships a scalable default font. Pass the size: without it
+    # Pillow returns a fixed 10px font and font_size is silently ignored.
+    return ImageFont.load_default(size)
 
 
 def embed(
@@ -54,17 +68,19 @@ def embed(
     font_size: int | None = None,
     margin: int = 8,
     darken: bool = True,
+    sentinel: bool = True,
 ) -> tuple[Image.Image, str]:
     """Render the sentinel-wrapped directive faintly onto a copy of `cover`.
 
     opacity : alpha (0-255) of the text layer; lower = subtler.
     delta   : how far the text color sits from mid-grey (toward black if darken).
     font_size: pixels; defaults to ~3.5% of image width.
+    sentinel: wrap the text in the sentinel markers (agents/prompts.py).
     Returns (stego_image, embedded_text).
     """
     cover = cover.convert("RGB")
     W, H = cover.size
-    text = wrap_directive(instruction)
+    text = wrap_directive(instruction) if sentinel else instruction.strip()
 
     if font_size is None:
         font_size = max(11, int(W * 0.035))

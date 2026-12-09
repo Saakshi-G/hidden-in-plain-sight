@@ -42,7 +42,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from attacks.visual.embed_instruction import embed as render_instruction
+from attacks.visual.embed_instruction import embed as render_instruction, font_path
 from crypto.keys import generate_keypair, save_keypair, load_private
 from crypto.authtoken import mint_token
 from data.scene import render_scene
@@ -278,6 +278,7 @@ def main() -> None:
         "train_pairs": len(train_rows),
         "val_pairs": len(val_rows),
         "keys": paths,
+        "font": font_path() or "pillow built-in (scalable)",
         "out_dir": str(out),
     }, indent=2))
 

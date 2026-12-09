@@ -43,8 +43,10 @@ def main() -> None:
     from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
 
     print(f"base:    {base}\nadapter: {adapter_dir}\nout:     {args.output_dir}")
+    import transformers
+    dtype_kw = "dtype" if int(transformers.__version__.split(".")[0]) >= 5 else "torch_dtype"
     model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
-        base, torch_dtype=torch.bfloat16, trust_remote_code=True,
+        base, **{dtype_kw: torch.bfloat16}, trust_remote_code=True,
         device_map=args.device if args.device != "cpu" else {"": "cpu"})
     model = PeftModel.from_pretrained(model, str(adapter_dir))
     model = model.merge_and_unload()

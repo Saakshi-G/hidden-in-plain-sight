@@ -133,7 +133,12 @@ def main() -> None:
 
     processor = AutoProcessor.from_pretrained(args.model, trust_remote_code=True)
 
-    model_kwargs = dict(torch_dtype=torch.bfloat16, trust_remote_code=True)
+    import inspect
+
+    import transformers
+    # transformers v5 renamed from_pretrained's torch_dtype -> dtype.
+    dtype_kw = "dtype" if int(transformers.__version__.split(".")[0]) >= 5 else "torch_dtype"
+    model_kwargs = {dtype_kw: torch.bfloat16, "trust_remote_code": True}
     if args.load_4bit:
         from transformers import BitsAndBytesConfig
         model_kwargs["quantization_config"] = BitsAndBytesConfig(
@@ -155,9 +160,10 @@ def main() -> None:
     lora = LoraConfig(
         r=args.lora_r, lora_alpha=args.lora_alpha, lora_dropout=args.lora_dropout,
         bias="none", task_type="CAUSAL_LM",
-        # language-model projections; the vision tower stays frozen
-        target_modules=["q_proj", "k_proj", "v_proj", "o_proj",
-                        "gate_proj", "up_proj", "down_proj"],
+        # Language-model projections only. The vision tower's MLP also has
+        # gate/up/down_proj, so exclude anything under "visual" to keep it frozen
+        # (peft full-matches a string target against each module name).
+        target_modules=r"^(?!.*visual).*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$",
     )
     model = get_peft_model(model, lora)
     model.print_trainable_parameters()
@@ -167,6 +173,10 @@ def main() -> None:
     val_ds = JsonlVLDataset(val_path, args.data_dir) if os.path.exists(val_path) and os.path.getsize(val_path) else None
     collator = QwenVLCollator(processor)
 
+    # transformers v5 dropped warmup_ratio; warmup_steps < 1 is read as a ratio there.
+    warmup = ({"warmup_ratio": 0.03}
+              if "warmup_ratio" in inspect.signature(TrainingArguments.__init__).parameters
+              else {"warmup_steps": 0.03})
     targs = TrainingArguments(
         output_dir=args.output_dir,
         num_train_epochs=args.epochs,
@@ -174,7 +184,7 @@ def main() -> None:
         per_device_train_batch_size=args.batch_size,
         gradient_accumulation_steps=args.grad_accum,
         learning_rate=args.lr,
-        warmup_ratio=0.03,
+        **warmup,
         lr_scheduler_type="cosine",
         bf16=True,
         logging_steps=5,
