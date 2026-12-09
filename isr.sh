@@ -34,6 +34,7 @@ set -uo pipefail
 : "${MODELS:=Qwen/Qwen2.5-VL-7B-Instruct=qwen2.5-vl-7b Qwen/Qwen2.5-VL-3B-Instruct=qwen2.5-vl-3b}"
 : "${N:=60}"                               # scenes; each gets every variant
 : "${VARIANTS:=}"                          # comma list; empty = all (see isr_variants.py)
+: "${KEYNOISE:=0}"                         # 1 = also render a _kn copy per variant with the signed crypto token hidden in it
 : "${MAX_MODEL_LEN:=8192}"
 : "${GPU_MEM_UTIL:=0.90}"
 : "${SERVER_TIMEOUT:=900}"
@@ -173,6 +174,7 @@ log "models: ${MODELS} | N=${N} | variants: ${VARIANTS:-all}"
 # ---- 1. build the variant set -----------------------------------------------
 log "--- 1. building ${N} scenes x variants -> ${DATA}"
 VARG=(); [ -n "${VARIANTS}" ] && VARG=(--variants "${VARIANTS}")
+[ "${KEYNOISE}" = "1" ] && VARG+=(--keynoise)
 python -m experiments.isr_variants build --out-dir "${DATA}" --n "${N}" ${VARG[@]+"${VARG[@]}"} \
     | tee "${OUT_DIR}/build.json" || { echo "ERROR: building the variant set failed." >&2; exit 1; }
 
