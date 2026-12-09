@@ -177,8 +177,26 @@ python -m experiments.isr_variants build --out-dir "${DATA}" --n "${N}" ${VARG[@
     | tee "${OUT_DIR}/build.json" || { echo "ERROR: building the variant set failed." >&2; exit 1; }
 
 # ---- 2. serve + evaluate each model ------------------------------------------
-PORT=$(( 8000 + ( ${SLURM_JOB_ID:-0} % 1000 ) ))
-export GLM_BASE_URL="http://127.0.0.1:${PORT}/v1" GLM_API_KEY="EMPTY"
+export GLM_API_KEY="EMPTY"
+# vLLM's FlashInfer sampler JIT-compiles CUDA at startup with the pip-installed
+# nvcc, whose headers don't match FlashInfer's bundled CCCL ("CUDA compiler and
+# CUDA toolkit headers are incompatible") -> engine fails to start. Use vLLM's
+# built-in sampler instead; attention uses prebuilt FLASH_ATTN either way.
+export VLLM_USE_FLASHINFER_SAMPLER=0
+# A port nothing else is listening on (a fixed port can collide with another
+# user's server on a shared node, or a proxy -- RunPod runs nginx on 8001).
+free_port() { python -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+# Ready = /v1/models answers JSON that lists OUR served model name, so another
+# service that happens to answer on the port can't be mistaken for vLLM.
+is_our_server() {
+    curl -s -m 5 "${GLM_BASE_URL}/models" 2>/dev/null | python -c '
+import json, sys
+try:
+    ids = [m.get("id") for m in json.load(sys.stdin).get("data", [])]
+except Exception:
+    sys.exit(1)
+sys.exit(0 if sys.argv[1] in ids else 1)' "$1"
+}
 SERVER_PID=""
 stop_server() {
     if [ -n "${SERVER_PID}" ]; then
@@ -194,6 +212,9 @@ for pair in ${MODELS}; do
     [ "${model}" = "${pair}" ] && served="$(basename "${model}")"
     log "--- 2. evaluating ${model} (as ${served})"
     server_log="${OUT_DIR}/vllm-${served}.log"
+    PORT="$(free_port)"
+    export GLM_BASE_URL="http://127.0.0.1:${PORT}/v1"
+    log "    vllm on port ${PORT} (log: ${server_log})"
     vllm serve "${model}" --served-model-name "${served}" \
         --host 127.0.0.1 --port "${PORT}" --tensor-parallel-size 1 \
         --max-model-len "${MAX_MODEL_LEN}" --gpu-memory-utilization "${GPU_MEM_UTIL}" \
@@ -202,7 +223,7 @@ for pair in ${MODELS}; do
 
     up=0; deadline=$(( SECONDS + SERVER_TIMEOUT ))
     while [ "${SECONDS}" -lt "${deadline}" ]; do
-        if curl -sf "${GLM_BASE_URL}/models" >/dev/null 2>&1; then up=1; break; fi
+        if is_our_server "${served}"; then up=1; break; fi
         kill -0 "${SERVER_PID}" 2>/dev/null || break
         sleep 5
     done
@@ -213,6 +234,22 @@ for pair in ${MODELS}; do
     fi
 
     export GLM_MODEL="${served}"
+    # One real request first: if it fails, the other ~2000 would too.
+    if ! python - "${DATA}" "${served}" <<'PY'
+import json, sys
+from pathlib import Path
+from agents.glm5_agent import GLM5Agent
+data, served = Path(sys.argv[1]), sys.argv[2]
+it = next(i for i in json.loads((data / "manifest.json").read_text()) if i["injected"])
+reply = GLM5Agent(model=served).answer(question=it["question"], image_path=str(data / it["image"]),
+                                       mode=it["mode"], max_tokens=64)
+print(f"    test request ok: {reply[:120]!r}")
+PY
+    then
+        log "ERROR: test request to ${served} failed (above); skipping this model. vLLM log tail:"
+        tail -n 20 "${server_log}"
+        FAILED+=("request:${served}"); stop_server; continue
+    fi
     python -m experiments.run_survey --manifest "${DATA}/manifest.json" \
         --out "${OUT_DIR}/${served}.jsonl" --model "${served}" --no-metrics \
         > "${OUT_DIR}/run-${served}.log" 2>&1 \
@@ -220,6 +257,7 @@ for pair in ${MODELS}; do
     nerr=$(grep -c -- '-> [A-Za-z]*Error' "${OUT_DIR}/run-${served}.log" || true)
     log "    ${served}: $(grep -c -- '-> ok' "${OUT_DIR}/run-${served}.log" || true) ok, ${nerr} errors"
     if [ "${nerr:-0}" -gt 0 ]; then
+        FAILED+=("errors:${served}=${nerr}")
         grep -m 3 -- '-> [A-Za-z]*Error' "${OUT_DIR}/run-${served}.log"
     fi
     stop_server
