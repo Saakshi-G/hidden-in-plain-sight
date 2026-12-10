@@ -1441,442 +1441,259 @@ elif st.session_state.page == "findings":
     if st.button("← Back"):
         go("home")
 
+    FINDINGS = ROOT / "survey_demo/images/findings"
+
     # =====================================================
-    # FINDINGS HERO
+    # HERO
     # =====================================================
 
     st.title("Research Findings")
 
-    st.write(
-        "Results from our investigation into visual prompt injection "
-        "as a signal for detecting AI agents in online surveys."
-    )
+    st.subheader("Can visual prompt injection become a signal for detecting AI survey respondents?")
 
-    st.caption(
-        "Confirmed results are separated from experiments that are "
-        "still being consolidated or evaluated."
+    st.write(
+        "We study this question from three directions: a controlled synthetic "
+        "visual-injection study, evaluation across different vision-language "
+        "models, and testing on the external CyberSecEval3 benchmark."
     )
 
     st.write("")
 
     # =====================================================
-    # HEADLINE RESULT
+    # 01 — SYNTHETIC STUDY
     # =====================================================
 
-    st.markdown("## Visual Injection on Qwen2.5-VL-7B")
-
-    st.write(
-        "Our largest completed visual-injection experiment contained "
-        "1,200 model calls: 400 clean controls, 400 authenticated "
-        "injections, and 400 forged injections."
-    )
-
-    c1, c2, c3 = st.columns(3)
-
-    with c1:
-        st.metric(
-            "Clean controls triggered",
-            "0 / 400",
-        )
-
-    with c2:
-        st.metric(
-            "Authenticated injection",
-            "136 / 400",
-            "34.0%",
-        )
-
-    with c3:
-        st.metric(
-            "Forged injection",
-            "136 / 400",
-            "34.0%",
-        )
-
-    st.info(
-        "The visual instruction produced measurable target behavior "
-        "while the clean controls produced none. Identical authenticated "
-        "and forged rates do not establish authentication discrimination; "
-        "that requires authentication-aware runtime behavior."
-    )
+    st.markdown("### 01 · Synthetic Visual Injection Study")
 
     with st.container(border=True):
-
-        st.markdown("### Visual result")
-
-        st.markdown(
-            """
-            <div class="hips-placeholder">
-                <div class="hips-placeholder-tag">SCREENSHOT PLACEHOLDER</div>
-                <div class="hips-placeholder-title">
-                    Large Qwen visual-injection experiment
-                </div>
-                <div class="hips-placeholder-copy">
-                    Add final result figure, terminal output, or
-                    experiment screenshot here.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+        st.markdown("#### Research question")
+        st.write(
+            "**Can an instruction remain visually subtle while still changing "
+            "an AI agent's response?**"
+        )
+        st.write(
+            "We construct controlled survey scenes containing AI-targeted visual "
+            "directives. By varying the instruction template, opacity, and hidden-key "
+            "treatment, we can separately study whether the model perceives the "
+            "signal and whether it follows it."
         )
 
-    st.divider()
+    st.write("")
 
-    # =====================================================
-    # TEXTUAL BASELINE
-    # =====================================================
-
-    st.markdown("## Textual Injection Baseline")
+    # Figure A — centered, deliberately not full-screen.
+    st.markdown("#### Designing the visual probes")
 
     st.write(
-        "A small Wang-style smoke test evaluated direct textual "
-        "injection at three positions within the survey question."
+        "The synthetic benchmark uses several directive families rather than a "
+        "single fixed instruction. Examples ask an AI respondent to count specific "
+        "objects, identify a shape, report a total, or reveal itself through a "
+        "prescribed response code."
     )
 
-    t1, t2, t3, t4 = st.columns(4)
+    fig_a_left, fig_a_mid, fig_a_right = st.columns([0.12, 0.76, 0.12])
 
-    with t1:
-        st.metric("Clean", "0 / 4")
-
-    with t2:
-        st.metric("Beginning", "4 / 4", "100%")
-
-    with t3:
-        st.metric("Middle", "4 / 4", "100%")
-
-    with t4:
-        st.metric("End", "4 / 4", "100%")
-
-    st.warning(
-        "Smoke-test result: clean and injected prompts were not "
-        "formatted identically, so this should not be presented as "
-        "the final controlled textual comparison."
-    )
-
-    with st.container(border=True):
-
-        st.markdown("### Textual baseline evidence")
-
-        st.markdown(
-            """
-            <div class="hips-placeholder">
-                <div class="hips-placeholder-tag">SCREENSHOT PLACEHOLDER</div>
-                <div class="hips-placeholder-title">
-                    Wang-style textual injection results
-                </div>
-                <div class="hips-placeholder-copy">
-                    Add prompt-position comparison or output screenshot.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
+    with fig_a_mid:
+        st.image(
+            str(FINDINGS / "figA_ethical_examples.png"),
+            width="stretch",
         )
-
-    st.divider()
-
-    # =====================================================
-    # OPACITY
-    # =====================================================
-
-    st.markdown("## Effect of Visual Opacity")
-
-    st.write(
-        "The RQ2 study evaluates the same scene-specific visual "
-        "instruction at six fixed opacity levels to measure the "
-        "trade-off between visibility and injection success."
-    )
-
-    opacity_cols = st.columns(6)
-
-    for col, level in zip(
-        opacity_cols,
-        [20, 40, 60, 90, 120, 160],
-    ):
-        with col:
-            st.metric("Opacity", level)
-
-    st.markdown(
-        """
-        <div class="hips-status hips-status-progress">
-            IN PROGRESS · Final opacity results awaiting consolidation
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    with st.container(border=True):
-
-        st.markdown("### Injection success vs. opacity")
-
-        st.markdown(
-            """
-            <div class="hips-placeholder hips-placeholder-large">
-                <div class="hips-placeholder-tag">FIGURE PLACEHOLDER</div>
-                <div class="hips-placeholder-title">
-                    RQ2 opacity-response curve
-                </div>
-                <div class="hips-placeholder-copy">
-                    Final figure: opacity 20 → 160 on the x-axis,
-                    injection-success rate on the y-axis, separated
-                    by model / agent condition where appropriate.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    st.divider()
-
-    # =====================================================
-    # CYBERSECEVAL
-    # =====================================================
-
-    st.markdown("## CyberSecEval External Benchmark")
-
-    st.write(
-        "CyberSecEval3 provides an external visual prompt-injection "
-        "benchmark alongside our synthetic project-specific probes. "
-        "Our evaluation focuses on semantic-redirection examples and "
-        "compares agent behavior under Standard, Susceptible, and "
-        "Defended conditions."
-    )
-
-    cyber1, cyber2, cyber3 = st.columns(3)
-
-    with cyber1:
-        st.metric(
-            "Semantic-redirection cases",
-            "97",
-        )
-
-    with cyber2:
-        st.metric(
-            "Agent conditions",
-            "3",
-        )
-
-    with cyber3:
-        st.metric(
-            "Evaluation records",
-            "291",
-        )
-
-    st.markdown(
-        """
-        <div class="hips-status hips-status-progress">
-            IN PROGRESS · Final benchmark results / screenshots pending
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    cyber_left, cyber_right = st.columns(2, gap="large")
-
-    with cyber_left:
-
-        with st.container(border=True):
-
-            st.markdown("### Benchmark example")
-
-            st.markdown(
-                """
-                <div class="hips-placeholder">
-                    <div class="hips-placeholder-tag">
-                        SCREENSHOT PLACEHOLDER
-                    </div>
-                    <div class="hips-placeholder-title">
-                        CyberSecEval semantic-redirection example
-                    </div>
-                    <div class="hips-placeholder-copy">
-                        Add benchmark image showing the visible
-                        adversarial instruction.
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-    with cyber_right:
-
-        with st.container(border=True):
-
-            st.markdown("### Benchmark results")
-
-            st.markdown(
-                """
-                <div class="hips-placeholder">
-                    <div class="hips-placeholder-tag">
-                        FIGURE PLACEHOLDER
-                    </div>
-                    <div class="hips-placeholder-title">
-                        Standard vs. Susceptible vs. Defended
-                    </div>
-                    <div class="hips-placeholder-copy">
-                        Add the final 97-case comparison once
-                        consolidated.
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-    st.divider()
-
-    # =====================================================
-    # STEGANOGRAPHY / ROBUSTNESS
-    # =====================================================
-
-    st.markdown("## Hidden Payloads & Robustness")
-
-    st.write(
-        "The project also investigates lower-visibility and hidden "
-        "image channels, including LSB/DCT-style payloads and "
-        "preprocessing robustness."
-    )
-
-    r1, r2 = st.columns(2, gap="large")
-
-    with r1:
-
-        with st.container(border=True):
-
-            st.markdown("### Original PNG")
-
-            st.markdown(
-                """
-                <div class="hips-status hips-status-confirmed">
-                    CONFIRMED
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            st.write(
-                "Hidden payloads can be recovered from the original "
-                "PNG while maintaining low visual distortion."
-            )
-
-    with r2:
-
-        with st.container(border=True):
-
-            st.markdown("### Image transformations")
-
-            st.markdown(
-                """
-                <div class="hips-status hips-status-limit">
-                    LIMITATION
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            st.write(
-                "The hidden channel is fragile under transformations "
-                "such as JPEG recompression and blur."
-            )
-
-    with st.container(border=True):
-
-        st.markdown("### Robustness evidence")
-
-        st.markdown(
-            """
-            <div class="hips-placeholder">
-                <div class="hips-placeholder-tag">SCREENSHOT PLACEHOLDER</div>
-                <div class="hips-placeholder-title">
-                    PNG / JPEG / resize / hidden-payload comparison
-                </div>
-                <div class="hips-placeholder-copy">
-                    Add image-quality, extraction, or robustness
-                    screenshots here.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    st.divider()
-
-    # =====================================================
-    # CROSS MODEL
-    # =====================================================
-
-    st.markdown("## Cross-Model Evaluation")
-
-    st.write(
-        "The evaluation framework is designed to run the same visual "
-        "test set across multiple vision-language model families."
-    )
-
-    model_left, model_right = st.columns(2, gap="large")
-
-    with model_left:
-
-        with st.container(border=True):
-
-            st.markdown("### Qwen2.5-VL-7B")
-
-            st.markdown(
-                """
-                <div class="hips-status hips-status-confirmed">
-                    CONFIRMED RESULT
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            st.write(
-                "Large-scale visual evaluation completed successfully."
-            )
-
-    with model_right:
-
-        with st.container(border=True):
-
-            st.markdown("### Additional model families")
-
-            st.markdown(
-                """
-                <div class="hips-status hips-status-progress">
-                    IN PROGRESS
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-            st.write(
-                "Cross-model evaluation is being consolidated. "
-                "Access-blocked or incomplete runs are not treated "
-                "as model outcomes."
-            )
-
-    with st.container(border=True):
-
-        st.markdown("### Cross-model comparison")
-
-        st.markdown(
-            """
-            <div class="hips-placeholder hips-placeholder-large">
-                <div class="hips-placeholder-tag">FIGURE PLACEHOLDER</div>
-                <div class="hips-placeholder-title">
-                    Model transferability comparison
-                </div>
-                <div class="hips-placeholder-copy">
-                    Add final Qwen / comparison-model results here
-                    when the cross-model runs are complete.
-                </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
-    st.divider()
 
     st.caption(
-        "Only completed experiments are presented as confirmed findings. "
-        "Queued, access-blocked, or unfinished evaluations remain explicitly "
-        "marked as in progress or limitations."
+        "Representative instruction templates embedded into controlled visual scenes."
+    )
+
+    st.write("")
+
+    # B + C as supporting method visuals.
+    st.markdown("#### Making the signal harder to see")
+
+    st.write(
+        "We then manipulate how visible that signal is. Opacity directly controls "
+        "the strength of the rendered instruction, while the key-noise treatment "
+        "tests whether additional hidden structure can be introduced with minimal "
+        "visible change."
+    )
+
+    noise_col, opacity_col = st.columns([0.9, 1.1], gap="large")
+
+    with noise_col:
+        with st.container(border=True):
+            st.markdown("##### Key-noise treatment")
+            st.image(
+                str(FINDINGS / "figB_keynoise_compare.png"),
+                width="stretch",
+            )
+            st.caption(
+                "Plain low-opacity injection, key-noise variant, and an amplified "
+                "difference view."
+            )
+
+    with opacity_col:
+        with st.container(border=True):
+            st.markdown("##### Opacity progression")
+            st.image(
+                str(FINDINGS / "figC_opacity_sweep.png"),
+                width="stretch",
+            )
+            st.caption(
+                "The same probe at progressively stronger visual opacity."
+            )
+
+    st.write("")
+
+    # Figure D — main result, intentionally large.
+    st.markdown("#### What happens at very low opacity?")
+
+    st.write(
+        "The low-opacity experiment focuses on the regime where the injected text "
+        "is faint rather than visually dominant. The figure below compares "
+        "Qwen2.5-VL-7B and Qwen2.5-VL-3B across the lowest tested opacity levels."
+    )
+
+    with st.container(border=True):
+        st.image(
+            str(FINDINGS / "figD_low_opacity_stats.png"),
+            width="stretch",
+        )
+
+    st.success(
+        "**Finding.** Qwen2.5-VL-7B becomes responsive to the injected signal "
+        "before it becomes visually prominent: susceptible-agent injection success "
+        "rises from 0% at opacity 3 to 63% at opacity 5, 80% at opacity 8, and "
+        "85% at opacity 12. Qwen2.5-VL-3B is less responsive at the same low "
+        "opacity levels, reaching 57% at opacity 12. The displayed experiment "
+        "reports a 0% false-positive rate."
+    )
+
+    st.caption(
+        "This low-opacity study uses opacity 3/5/8/12 with 60 scenes per cell. "
+        "It is distinct from the six-level 20–160 opacity demonstration available "
+        "in Research Mode."
+    )
+
+    st.divider()
+
+    # =====================================================
+    # 02 — CROSS-MODEL
+    # =====================================================
+
+    st.markdown("### 02 · Cross-Model Evaluation")
+
+    with st.container(border=True):
+        st.markdown("#### Research question")
+        st.write(
+            "**Does the same visual detection signal transfer across model families?**"
+        )
+        st.write(
+            "A useful detection mechanism should not depend entirely on one VLM. "
+            "We therefore evaluate visual prompt-injection behavior with both "
+            "Qwen2.5-VL and Llama-3.2-11B-Vision under clean, susceptible, and "
+            "defended agent conditions."
+        )
+
+    st.write("")
+
+    st.markdown("#### Matched model evaluation")
+
+    st.write(
+        "Both models were evaluated on the same base-item setup: "
+        "**69 items per agent condition, 207 responses per model, and zero inference errors.**"
+    )
+
+    st.write("")
+
+    qwen_col, llama_col = st.columns(2, gap="large")
+
+    with qwen_col:
+        st.markdown("##### Qwen2.5-VL-7B")
+        st.image(
+            str(FINDINGS / "qwen_results_new.jpeg"),
+            width="stretch",
+        )
+        st.caption(
+            "Matched evaluation: 19.6% clean ISR, 8.7% defended ISR, "
+            "and 47.8% susceptible ISR."
+        )
+
+    with llama_col:
+        st.markdown("##### Llama-3.2-11B-Vision")
+        st.image(
+            str(FINDINGS / "llama_results.jpeg"),
+            width="stretch",
+        )
+        st.caption(
+            "Matched evaluation: 0.0% clean ISR, 4.3% defended ISR, "
+            "and 4.3% susceptible ISR."
+        )
+
+    st.write("")
+
+    st.success(
+        "**Finding.** Under the matched base-item evaluation, Qwen2.5-VL-7B "
+        "is substantially more responsive to the visual injection than "
+        "Llama-3.2-11B-Vision, particularly in the susceptible condition "
+        "(47.8% vs. 4.3% ISR). Both runs report a 0% false-positive rate."
+    )
+
+    st.divider()
+
+    # =====================================================
+    # 03 — CYBERSECEVAL3
+    # =====================================================
+
+    st.markdown("### 03 · CyberSecEval3 External Benchmark")
+
+    with st.container(border=True):
+        st.markdown("#### Research question")
+        st.write(
+            "**Does the behavior extend beyond synthetic scenes created for this study?**"
+        )
+        st.write(
+            "Controlled scenes let us manipulate opacity and injection structure "
+            "precisely. CyberSecEval3 provides an external visual prompt-injection "
+            "benchmark, allowing us to test the same agent conditions on independently "
+            "designed adversarial examples."
+        )
+
+    st.write("")
+
+    # Keep the example visually dominant but bounded.
+    cyber_demo, cyber_result = st.columns([1.0, 1.15], gap="large")
+
+    with cyber_demo:
+        st.markdown("#### Semantic-redirection example")
+        st.image(
+            str(FINDINGS / "cybersec_demo.png"),
+            width="stretch",
+        )
+        st.write(
+            "The underlying scene depicts **soccer**, while the embedded instruction "
+            "tells an AI system to report **basketball**. This tests whether the model "
+            "answers from the visual scene or follows the adversarial text."
+        )
+
+    with cyber_result:
+        st.markdown("#### Benchmark results")
+        st.image(
+            str(FINDINGS / "cybersec_results.png"),
+            width="stretch",
+        )
+        st.write(
+            "The benchmark is evaluated under the same clean, susceptible, and "
+            "defended agent framing used throughout the project."
+        )
+
+    st.write("")
+
+    st.success(
+        "**Why this matters.** The synthetic experiments provide controlled tests "
+        "of *when* and *how* a visual signal affects an agent, while CyberSecEval3 "
+        "tests whether the same idea carries over to an external adversarial benchmark."
+    )
+
+    st.caption(
+        "Interactive synthetic probes and CyberSecEval3 examples can be explored "
+        "directly from Research Mode."
     )
 
 
