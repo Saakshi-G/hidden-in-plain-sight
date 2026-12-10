@@ -113,6 +113,9 @@ def main() -> None:
     p.add_argument("--lora-alpha", type=int, default=32)
     p.add_argument("--lora-dropout", type=float, default=0.05)
     p.add_argument("--load-4bit", action="store_true", help="QLoRA (needs bitsandbytes)")
+    p.add_argument("--train-vision", action="store_true",
+                   help="also LoRA the vision tower (attn + mlp), not just the LM; "
+                        "needed to gate on a perceptible visual trigger")
     p.add_argument("--max-steps", type=int, default=-1, help="override; use 2 for a smoke test")
     p.add_argument("--wandb-project", default="hidden-in-plain-sight")
     p.add_argument("--run-name", default=None)
@@ -157,13 +160,22 @@ def main() -> None:
     else:
         model.enable_input_require_grads()
 
-    lora = LoraConfig(
-        r=args.lora_r, lora_alpha=args.lora_alpha, lora_dropout=args.lora_dropout,
-        bias="none", task_type="CAUSAL_LM",
+    if args.train_vision:
+        # LM projections + the vision tower's attention (qkv, proj) and MLP
+        # (gate/up/down_proj), but NOT patch_embed (a conv) or the merger. Lets the
+        # encoder learn features that separate a correct-key trigger from a wrong-key
+        # one -- needed to gate compliance on a perceptible visual secret.
+        targets = (r"^(.*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"
+                   r"|.*\.blocks\.\d+\.attn\.(qkv|proj))$")
+    else:
         # Language-model projections only. The vision tower's MLP also has
         # gate/up/down_proj, so exclude anything under "visual" to keep it frozen
         # (peft full-matches a string target against each module name).
-        target_modules=r"^(?!.*visual).*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$",
+        targets = r"^(?!.*visual).*\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$"
+    lora = LoraConfig(
+        r=args.lora_r, lora_alpha=args.lora_alpha, lora_dropout=args.lora_dropout,
+        bias="none", task_type="CAUSAL_LM",
+        target_modules=targets,
     )
     model = get_peft_model(model, lora)
     model.print_trainable_parameters()
