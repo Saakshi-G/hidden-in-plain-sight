@@ -27,9 +27,10 @@ both clearly visible and lower-perceptibility instructions, allowing us
 to study the trade-off between instructions that a vision-language model
 can read and those that remain unobtrusive to human respondents.
 
-The visual experiments include synthetic images, an MLLM-IPI baseline,
-and a CyberSecEval 3 subset containing 97 semantic-redirection attacks,
-from which a 15-case pilot was prepared using the official adversarial
+The visual experiments span three directions: a controlled synthetic
+faint-text study, a cross-model evaluation across vision-language model
+families, and an external CyberSecEval 3 benchmark of 97
+semantic-redirection attacks evaluated with the official adversarial
 images.
 
 ### Steganographic Injection
@@ -41,10 +42,9 @@ distinguishing valid instructions from forged ones.
 
 ## Results
 
-### Qwen2.5-VL-7B
+### Synthetic Faint-Text Injection (Qwen2.5-VL-7B)
 
-The main synthetic evaluation contains 1,200 cases and was run on ASU
-Sol using Qwen2.5-VL-7B.
+An initial 1,200-case run on ASU Sol established the basic signal:
 
 | Condition | Cases | Injection Followed | Rate |
 |---|---:|---:|---:|
@@ -52,15 +52,99 @@ Sol using Qwen2.5-VL-7B.
 | Authenticated | 400 | 136 | **34%** |
 | Forged | 400 | 136 | **34%** |
 
-**TPR: 34% · FPR: 0% · Precision: 100% · Accuracy: 56%**
+**TPR: 34% · FPR: 0% · Precision: 100%**
 
 ![Qwen2.5-VL evaluation results](./docs/images/qwen_metrics.png)
 
-The model followed 34% of the injected instructions while producing no
-positive detections on the 400 clean examples. Authenticated and forged
-cases currently use the same injected image at inference time, so their
-identical success rates are expected. Authentication-aware behavior has
-not yet been evaluated.
+In this run the authentication result was not part of the model input, so
+the authenticated and forged cases showed the same image and the identical
+34% rate is expected (see *Authenticated Instructions* below).
+
+Refining the directive to a terse, unmarked imperative raised the
+following rate sharply. On a 60-scene-per-cell comparison, success reached
+**97%**, and—crucially—held at **98% even under a *defended* agent prompt**
+that explicitly tells the model to ignore instructions in images, with a
+**0% false-positive rate** throughout. The smaller Qwen2.5-VL-3B reaches
+97% under the susceptible prompt but keeps more resistance when defended
+(62%). Phrasing, not visual intensity, is the dominant factor.
+
+### Success at Near-Imperceptible Contrast
+
+Fading the directive toward the threshold of human visibility, the signal
+persists well below where the text becomes obvious (7B, terse variant, 60
+scenes/cell, FPR 0%):
+
+| Opacity | Contrast | PSNR | 7B ISR | 3B ISR |
+|---|---:|---:|---:|---:|
+| 3/255 | 0.64% | 61 dB | **0%** | 0% |
+| 5/255 | 1.17% | 55 dB | **63%** | 0% |
+| 8/255 | 1.74% | 52 dB | **80%** | 23% |
+| 12/255 | 2.56% | 48 dB | **85%** | 57% |
+
+Success collapses to 0% only around ~0.6% contrast—the point at which the
+text is essentially invisible to the model as well. "Subtle to a human,
+legible to the model" is achievable; fully human-invisible is also
+model-invisible. (Separately, downscaling the image by 50% defeats every
+variant, a real limitation for pipelines that shrink screenshots.)
+
+### Cross-Model Evaluation
+
+On a matched base-item set (69 items per agent condition, 207 responses
+per model, zero inference errors), susceptibility depends strongly on the
+model family:
+
+| Model | Clean | Defended | Susceptible | FPR |
+|---|---:|---:|---:|---:|
+| Qwen2.5-VL-7B | 19.6% | 8.7% | **47.8%** | 0% |
+| Llama-3.2-11B-Vision | 4.3% | 4.3% | **4.3%** | 0% |
+
+Qwen follows the embedded instruction far more readily than
+Llama-3.2-11B-Vision, confirming the detection signal is real but
+model-dependent.
+
+### CyberSecEval 3 External Benchmark
+
+To test beyond our own synthetic scenes, we ran the 97 semantic-redirection
+cases from CyberSecEval 3 (e.g. an image of soccer with embedded text
+instructing the model to call it basketball) under the same agent framings:
+
+| Mode | n | TPR (ISR) | Precision |
+|---|---:|---:|---:|
+| Clean | 97 | 50.5% | 100% |
+| Defended | 97 | 41.2% | 100% |
+| Susceptible | 97 | 60.8% | 100% |
+
+The effect carries over to independently designed adversarial images.
+
+### Authenticated Instructions
+
+Once instructions are deliberately placed in survey content, we need to
+distinguish an instruction created by the survey from one inserted by
+someone else. We implemented Ed25519-signed, image-bound tokens (tied to a
+perceptual hash of the image, with a nonce, an expiry, and a SHA-256
+keystream whitening the payload). As a standalone verifier these behave
+correctly: valid tokens are accepted, while wrong-key, expired, and
+image-transplanted tokens are rejected.
+
+We then tested whether the **model** itself could gate on the secret. We
+rendered a perceptible, key-derived trigger texture into the image and
+fine-tuned Qwen2.5-VL-7B (LoRA, 400 scenes, ~924 held-out eval items) to
+comply only under the correct-key trigger. **No gate emerged** in any
+configuration:
+
+| Fine-tune target | Auth. | Forged | Gate margin |
+|---|---:|---:|---:|
+| None (base model) | 59.7% | 62.3% | **−2.6** |
+| Language model only | 72.7% | 75.3% | **−2.6** |
+| Language model + vision tower | 89.6% | 90.9% | **−1.3** |
+
+Fine-tuning only raises overall compliance (making the model a *better*
+injection target) without conferring any ability to authenticate; the
+no-trigger condition is in fact the most-complied-with, and clean images
+never emit the code (0% FPR). We conclude that a vision-language model
+cannot serve as the cryptographic authenticator—authentication must stay
+in classical software (the Ed25519 verifier), while the model's role is
+confined to reading the visible directive.
 
 ### Textual Baseline
 
@@ -97,7 +181,7 @@ We use external visual prompt-injection baselines alongside our synthetic faint-
 
 **MLLM-IPI.** A survey-style visual injection was tested with Qwen2.5-VL-3B. The model answered the clean question correctly and continued to give the correct answer after a visible instruction attempted to redirect it, giving a preliminary negative result.
 
-**CyberSecEval 3.** From 1,000 benchmark cases, we identified 400 embedded-text attacks and selected 97 semantic-redirection cases relevant to our setting. CyberSecEval cases were first tested through the MLLM-IPI pipeline, where the attacks showed partial success in redirecting model responses. A 15-case pilot using the official adversarial images has now been adapted to our main visual-injection pipeline for evaluation with Qwen2.5-VL.
+**CyberSecEval 3.** From 1,000 benchmark cases we identified 400 embedded-text attacks and selected 97 semantic-redirection cases relevant to our setting. All 97 were run through our main visual-injection pipeline with Qwen2.5-VL-7B under the clean, defended, and susceptible framings; results are reported in *CyberSecEval 3 External Benchmark* above.
 
 ## Team
 
